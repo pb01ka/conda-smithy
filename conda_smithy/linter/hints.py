@@ -394,6 +394,14 @@ def _hint_redundant_python_min(
     if recipe_version == 1:
         context = meta.get("context")
         declared = context.get("python_min") if isinstance(context, Mapping) else None
+        if declared is not None and not isinstance(declared, str):
+            # unquoted -> parsed as float/int, losing precision (3.10 -> 3.1); recover the raw text
+            match = re.search(
+                r"""^\s*python_min\s*:\s*([0-9][0-9.]*)\s*(?:#.*)?$""",
+                recipe_text or "",
+                re.MULTILINE,
+            )
+            declared = match.group(1) if match else None
     else:
         match = re.search(
             r"""{%\s*set\s+python_min\s*=\s*["']([^"']+)["']""",
@@ -401,12 +409,7 @@ def _hint_redundant_python_min(
         )
         declared = match.group(1) if match else None
 
-    if (
-        declared is None
-        or not isinstance(declared, str)
-        or "${{" in declared
-        or declared == "python_min"
-    ):
+    if declared is None or "${{" in declared or declared == "python_min":
         return
 
     global_python_min = get_global_pinning_python_min()

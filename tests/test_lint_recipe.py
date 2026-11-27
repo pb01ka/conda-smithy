@@ -4989,7 +4989,7 @@ def test_lint_recipe_v1_python_version_independent_test_latest(text, expected_hi
             None,
             False,
         ),
-        # v1: unquoted python_min parsed as a float (GH #2760) -> no hint
+        # v1: unquoted python_min (GH #2760), raising the floor -> no hint
         (
             "recipe.yaml",
             textwrap.dedent("""
@@ -5002,6 +5002,20 @@ def test_lint_recipe_v1_python_version_independent_test_latest(text, expected_hi
                 """),
             "3.9",
             False,
+        ),
+        # v1: unquoted python_min (GH #2760), matching the default -> hint
+        (
+            "recipe.yaml",
+            textwrap.dedent("""
+                context:
+                  python_min: 3.10
+
+                package:
+                  name: mypackage
+                  version: 1.0.0
+                """),
+            "3.10",
+            True,
         ),
         # v0: jinja set matching the global default -> hint
         (
@@ -5074,11 +5088,20 @@ def test_lint_recipe_hint_redundant_python_min(
         assert has_hint == expected_hint, hints
 
 
-def test_lint_recipe_unquoted_python_min_float_lets_r040_run(monkeypatch):
-    """GH #2760: unquoted context.python_min used to crash before R-040 ran."""
+@pytest.mark.parametrize(
+    "global_python_min,expect_redundant_hint",
+    [
+        ("3.9", False),  # 3.10 raises the floor -> R-052 should not fire
+        ("3.10", True),  # 3.10 matches the default -> R-052 should fire too
+    ],
+)
+def test_lint_recipe_unquoted_python_min_float_lets_r040_run(
+    global_python_min, expect_redundant_hint, monkeypatch
+):
+    """GH #2760: unquoted python_min must not skip R-052 and only add R-040."""
     monkeypatch.setattr(
         "conda_smithy.linter.hints.get_global_pinning_python_min",
-        lambda: "3.9",
+        lambda: global_python_min,
     )
     recipe = textwrap.dedent("""
         context:
@@ -5096,7 +5119,8 @@ def test_lint_recipe_unquoted_python_min_float_lets_r040_run(monkeypatch):
     assert any(
         "has a value that is interpreted as a floating-point" in lint for lint in lints
     ), lints
-    assert not any("remove the redefinition" in h for h in hints), hints
+    has_redundant_hint = any("remove the redefinition" in h for h in hints)
+    assert has_redundant_hint == expect_redundant_hint, hints
 
 
 @pytest.mark.parametrize(
